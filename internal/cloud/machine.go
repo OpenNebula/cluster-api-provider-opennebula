@@ -18,6 +18,7 @@ package cloud
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -29,6 +30,9 @@ import (
 	goca_vm "github.com/OpenNebula/one/src/oca/go/src/goca/schemas/vm"
 	goca_vm_keys "github.com/OpenNebula/one/src/oca/go/src/goca/schemas/vm/keys"
 )
+
+// ErrMachineNotFound is returned by ByName when no VM has the given name.
+var ErrMachineNotFound = errors.New("machine not found")
 
 type Machine struct {
 	ctrl     *goca.Controller
@@ -84,13 +88,38 @@ func (m *Machine) ByID(vmID int) error {
 	return nil
 }
 
-func (m *Machine) ByName(vmName string) error {
-	vmID, err := m.ctrl.VMs().ByName(vmName)
+// LookupByName sets ID and Name from the VM named vmName without reading its
+// info, or returns ErrMachineNotFound. goca's ByName has no typed not-found.
+func (m *Machine) LookupByName(vmName string) error {
+	vmPool, err := m.ctrl.VMs().Info()
 	if err != nil {
-		return fmt.Errorf("Failed to fetch VM: %w", err)
+		return fmt.Errorf("Failed to fetch VM pool: %w", err)
 	}
 
-	return m.ByID(vmID)
+	var vmIDs []int
+	for _, vm := range vmPool.VMs {
+		if vm.Name == vmName {
+			vmIDs = append(vmIDs, vm.ID)
+		}
+	}
+	switch len(vmIDs) {
+	case 0:
+		return fmt.Errorf("Failed to fetch VM %q: %w", vmName, ErrMachineNotFound)
+	case 1:
+		m.ID = vmIDs[0]
+		m.Name = vmName
+		return nil
+	default:
+		return fmt.Errorf("Failed to fetch VM: multiple VMs named %q: %v", vmName, vmIDs)
+	}
+}
+
+// ByName loads the VM named vmName, or returns ErrMachineNotFound.
+func (m *Machine) ByName(vmName string) error {
+	if err := m.LookupByName(vmName); err != nil {
+		return err
+	}
+	return m.ByID(m.ID)
 }
 
 func (m *Machine) FromTemplate(

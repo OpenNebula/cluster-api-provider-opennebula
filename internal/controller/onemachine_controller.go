@@ -230,7 +230,9 @@ func (r *ONEMachineReconciler) reconcileNormal(
 		return ctrl.Result{}, errors.Wrap(err, "Failed to get data secret")
 	}
 
-	externalMachine.ByName(externalMachine.Name)
+	if err := externalMachine.ByName(externalMachine.Name); err != nil && !errors.Is(err, cloud.ErrMachineNotFound) {
+		return ctrl.Result{}, errors.Wrap(err, "failed to look up ONEMachine VM")
+	}
 	if !externalMachine.Exists() {
 		var network *infrav1.ONEVirtualNetwork
 		if oneCluster.Spec.PrivateNetwork != nil {
@@ -280,7 +282,10 @@ func (r *ONEMachineReconciler) reconcileDelete(
 	oneCluster *infrav1.ONECluster,
 	machine *clusterv1.Machine, oneMachine *infrav1.ONEMachine, externalMachine *cloud.Machine) (ctrl.Result, error) {
 
-	externalMachine.ByName(externalMachine.Name)
+	// Only the ID is needed to terminate, so a VM without ETH0_IP still goes.
+	if err := externalMachine.LookupByName(externalMachine.Name); err != nil && !errors.Is(err, cloud.ErrMachineNotFound) {
+		return ctrl.Result{}, errors.Wrap(err, "failed to look up ONEMachine VM")
+	}
 
 	if err := externalMachine.Delete(); err != nil {
 		return ctrl.Result{}, errors.Wrap(err, "failed to delete ONEMachine")
